@@ -149,6 +149,46 @@ def _split_notes(text: str, spec, name: str, start: int, table=None) -> List[Ite
     return items
 
 
+def _split_free_text(text: str, spec, name: str, start: int, table=None) -> List[Item]:
+    """自由文本兜底切分（P0-1）。
+
+    触发条件：文本文件既没有可识别的模块标题、也没有被任何适配器吃下（或吃下后 0 条）。
+    规则：先按空行分块；块内含多个项目符号则按符号再切；否则一块一条。
+    目的：用户随手贴一段话/一串要点，也要有结果 —— 而不是"请先上传素材"。
+    """
+    BULLET = re.compile(r"^\s*(?:[-*•·]\s+|\d+[.)]\s+)")
+    blocks: List[str] = []
+    buf: List[str] = []
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            if buf:
+                blocks.append("\n".join(buf)); buf = []
+            continue
+        if line.lstrip().startswith("#"):
+            continue          # 标题行不是事项
+        if _bare_marker(line.strip(), table):
+            continue          # 裸模块标记只作路由，不进内容池（D5）
+        buf.append(line)
+    if buf:
+        blocks.append("\n".join(buf))
+
+    items: List[Item] = []
+    for block in blocks:
+        lines = [l for l in block.splitlines() if l.strip()]
+        bullets = [l for l in lines if BULLET.match(l)]
+        chunks = bullets if len(bullets) >= 2 else lines
+        for chunk in chunks:
+            body = BULLET.sub("", chunk).strip()
+            body = clean_line(body)
+            if not body or body.startswith("#"):
+                continue
+            route = _inline_route(body, table) or match_route(block, table)
+            items.append(Item(text=body, source=spec["id"], source_file=name,
+                              route_hint=route, order=start + len(items)))
+    return items
+
+
 def _split_chat(text: str, spec, name: str, start: int, table=None) -> List[Item]:
     det = spec.get("detect") or {}
     sp_rx = re.compile(det["speaker_line_regex"]) if det.get("speaker_line_regex") else None
@@ -474,13 +514,29 @@ def collect(paths: List[Path], cfg, warn, notice=None) -> List[Item]:
         header = first_nonempty_line(text)
         spec = _detect(path, cfg, header, text[:800])
 
+        # P0-1：**文本文件**若被判成表格适配器（_detect 兜底误判）→ 改走文本切分，避免静默 0 条。
+        # 注意：.csv/.tsv 的 table 解析是合法的，必须保留原分支。
+        TEXT_SUFFIX = (".md", ".markdown", ".txt", ".text", ".log")
+        is_text_file = path.suffix.lower() in TEXT_SUFFIX
         if spec.get("parser") == "table":
-            items.extend(_split_jira(path, spec, name, len(items)))
-            continue
+            if is_text_file:
+                notice("素材 %s 是文本文件，已改用文本切分（原判定：%s）" % (name, spec.get("id")))
+                spec = {"id": "notes", "parser": "notes"}
+            else:
+                items.extend(_split_jira(path, spec, name, len(items)))
+                continue
         if spec.get("parser") == "xlsx":
-            items.extend(_split_xlsx(path, spec, name, len(items), warn, notice))
-            continue
+            if is_text_file:
+                notice("素材 %s 是文本文件，已改用文本切分（原判定：%s）" % (name, spec.get("id")))
+                spec = {"id": "notes", "parser": "notes"}
+            else:
+                items.extend(_split_xlsx(path, spec, name, len(items), warn, notice))
+                continue
 
         splitter = _SPLITTERS.get(spec["id"], _split_notes)
-        items.extend(splitter(text, spec, name, len(items), table))
+        got = splitter(text, spec, name, len(items), table)
+        if not got and text.strip():
+            notice("素材 %s 没有可识别的模块标题，已按自由文本兜底切分" % name)
+            got = _split_free_text(text, spec, name, len(items), table)
+        items.extend(got)
     return items
