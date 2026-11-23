@@ -276,3 +276,96 @@ def selfcheck(report: str, items: List[Item], cfg) -> List[str]:
             if not body_lines:
                 bad.append("R4 计划模块为空")
     return bad
+
+def delivery_summary(items: List[Item], report: str, cfg) -> List[str]:
+    """P0-3：交付后 1–2 句"亮点 + 可调整处"。**只进 CLI 诊断，绝不进正文。**
+
+    参考 genoffice weekly-report skill 的做法：交付完给人一句话，说明亮点在哪、
+    哪里还能调 —— 比丢一个 Markdown 就跑更像个同事。
+    """
+    sections = cfg.get("sections") or []
+    placeholders = _placeholder_bodies(cfg, sections)
+    counts = []
+    for sec in sections:
+        got = [it for it in section_items(items, sec) if it.text.strip() not in placeholders]
+        counts.append((sec.get("title", ""), len(got)))
+    filled = [(t, n) for t, n in counts if n > 0]
+    empty = [t for t, n in counts if n == 0]
+
+    risky = [it for it in items if getattr(it, "conflict", False)]
+    merged = [it for it in items if len(getattr(it, "merged_from", []) or []) > 1]
+
+    lines: List[str] = []
+    if filled:
+        lines.append("亮点：%s；其中 %d 条由多来源合并而来。"
+                     % ("、".join("%s %d 条" % (t, n) for t, n in filled), len(merged)))
+    if risky:
+        lines.append("注意：%d 条存在冲突（已归入〖风险与阻塞〗并写明冲突点），建议交付前确认。" % len(risky))
+    if empty:
+        lines.append("可调整处：%s 为空（已按占位符处理），补素材可自动填充。"
+                     % "、".join(empty))
+    if not lines:
+        lines.append("提示：本次未产出条目，请检查素材是否有可识别的事项行。")
+    return lines
+
+
+_HTML_HEAD = """<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>周报</title>
+<style>
+:root { --fg:#1f2328; --muted:#6b7280; --line:#e5e7eb; --bg:#fff; --accent:#0f6e56; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg:#e6e6e6; --muted:#9aa0a6; --line:#333; --bg:#141414; --accent:#5dcaa5; }
+}
+* { box-sizing: border-box; }
+body { margin:0; padding:40px 24px; background:var(--bg); color:var(--fg);
+  font:16px/1.75 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+main { max-width: 760px; margin: 0 auto; }
+h1 { font-size:22px; margin:0 0 24px; letter-spacing:.02em; }
+h2 { font-size:17px; margin:32px 0 10px; padding-bottom:8px; border-bottom:1px solid var(--line);
+  color:var(--accent); font-weight:600; }
+ul { margin:0; padding-left:22px; }
+li { margin:6px 0; }
+li.warn { color:#a32d2d; }
+footer { margin-top:40px; padding-top:14px; border-top:1px solid var(--line);
+  color:var(--muted); font-size:13px; }
+</style></head><body><main>
+"""
+
+_HTML_TAIL = """
+<footer>由 mimetics-dsh-weekly-report 生成 · 规则驱动、结果可复现</footer>
+</main></body></html>
+"""
+
+
+def build_html(report: str, cfg, title: str = "周报") -> str:
+    """P0-2：把四模块 Markdown 渲染成**单文件 HTML**（零外部资源，可直接打印成 PDF/Word）。"""
+    import html as _html
+
+    parts: List[str] = [_HTML_HEAD.replace("<title>周报</title>", "<title>%s</title>" % _html.escape(title))]
+    in_list = False
+    for raw in report.splitlines():
+        line = raw.rstrip()
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("〖") and stripped.endswith("〗"):
+            if in_list:
+                parts.append("</ul>"); in_list = False
+            parts.append("<h2>%s</h2>" % _html.escape(stripped.strip("〖〗")))
+            continue
+        if stripped.startswith("- "):
+            if not in_list:
+                parts.append("<ul>"); in_list = True
+            body = stripped[2:].strip()
+            cls = ' class="warn"' if body.startswith("⚠️") else ""
+            parts.append("<li%s>%s</li>" % (cls, _html.escape(body)))
+            continue
+        if in_list:
+            parts.append("</ul>"); in_list = False
+        parts.append("<p>%s</p>" % _html.escape(stripped))
+    if in_list:
+        parts.append("</ul>")
+    parts.append(_HTML_TAIL)
+    return "\n".join(parts)

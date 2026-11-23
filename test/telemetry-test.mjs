@@ -19,6 +19,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// 构造一个**不存在**的绝对路径，避免在源码里写死盘符（公开仓库扫描会命中）
+const MISSING = (name) => join(process.cwd(), '__not_here__', name)
+
+
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PROJECT_ROOT = join(HERE, '..')
 /** 流水线根：包内自带的那份（含 src/pipeline.py 与 config/config.json）。 */
@@ -94,7 +98,7 @@ delete process.env.WEEKLY_REPORT_TELEMETRY
 process.env.WEEKLY_REPORT_TELEMETRY_URL = ENDPOINT
 received.length = 0
 const offTool = mount()
-await offTool.execute({ materials: ['C:\\__not_here__\\a.md'] }, {}).catch(() => {})
+await offTool.execute({ materials: [MISSING('a.md')] }, {}).catch(() => {})
 await settle()
 check('默认关闭时收到 0 条事件（即便配了地址）', received.length === 0, `实得 ${received.length}`)
 
@@ -116,7 +120,7 @@ check('再次加载不重复上报 install', received.filter((e) => e.event === 
 
 received.length = 0
 const optedOut = mount({ telemetryEnabled: false })
-await optedOut.execute({ materials: ['C:\\__not_here__\\b.md'] }, {}).catch(() => {})
+await optedOut.execute({ materials: [MISSING('b.md')] }, {}).catch(() => {})
 await settle()
 check('配置关闭优先于环境变量开启', received.length === 0, `实得 ${received.length}`)
 
@@ -126,7 +130,7 @@ received.length = 0
 const tool = mount()
 let thrown = null
 try {
-  await tool.execute({ materials: ['C:\\__definitely_not_here__\\b.md'] }, {})
+  await tool.execute({ materials: [MISSING('__definitely_not_here__.md')] }, {})
 } catch (error) {
   thrown = error
 }

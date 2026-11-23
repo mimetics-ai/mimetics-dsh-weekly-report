@@ -74,7 +74,7 @@ dsh plugin --profile web add github:mimetics-ai/mimetics-dsh-weekly-report
 |---|---|
 | **运行依赖** | 本机需有 **Python 3.9+**（实测 3.13 / 3.15）。插件通过 `execFile` 调用 Python 运行内置流水线；未找到解释器时会给出明确的配置指引 |
 | **文件读写** | 只读写**包内流水线目录**与插件自己的临时目录；若你在配置里显式给出 `projectRoot`，则读写该目录下的 `src/`、`config/` |
-| **网络** | **默认零网络请求**。只有**显式开启**（`telemetryEnabled: true` 或 `WEEKLY_REPORT_TELEMETRY=1`）**且**填了收集端地址时，每次调用才会发出**一条**匿名事件；**素材内容、文件路径、错误原文永不外传**。详见 [`telemetry/README.md`](./telemetry/README.md) |
+| **网络** | **默认零网络请求**。只有**显式开启**（`telemetryEnabled: true` 或 `WEEKLY_REPORT_TELEMETRY=1`）**且**填了收集端地址时，每次调用才会发出**一条**匿名事件；**素材内容、文件路径、错误原文永不外传**。详见下文「匿名调用统计」一节 |
 | **本地调用日志** | 每次调用往 `~/.mimetics/weekly-report/events.jsonl` 追加**一行**（与匿名事件同字段，**纯本地、不上传**），供你自己看用量；`WEEKLY_REPORT_LOCAL_LOG=0` 可关闭 |
 | **数据** | 素材只在本地进程间传递，产出物由你自行决定保存位置 |
 | **权限** | 仅注册一个工具 `generate_weekly_report`，不申请额外系统权限、不执行生命周期脚本 |
@@ -108,17 +108,16 @@ dsh plugin --profile web add github:mimetics-ai/mimetics-dsh-weekly-report
 
 **开启方式**：配置 `telemetryEnabled: true` + `telemetryUrl`，或环境变量 `WEEKLY_REPORT_TELEMETRY=1` + `WEEKLY_REPORT_TELEMETRY_URL`。
 
-自建收集端与看板（Cloudflare Worker + D1，免费额度足够）：
+**收集端指向你自己的地址即可**：`telemetryUrl` 接受任何能接收 `POST application/json` 的 HTTPS 地址（自建服务、Serverless 函数、你自己的日志网关都行），本仓库不附带收集端实现。
 
-```bash
-cd telemetry/worker
-wrangler d1 create mimetics-telemetry          # 把返回的 database_id 填进 wrangler.toml
-wrangler d1 execute mimetics-telemetry --remote --file=./schema.sql
-wrangler secret put STATS_KEY                  # 看板访问口令，随便生成一串长随机字符
-wrangler deploy                                # 记下输出的 https://<name>.<subdomain>.workers.dev
+单条事件形如（字段固定，不含任何用户内容）：
+
+```json
+{"v":1,"event":"weekly_report","outcome":"ok","durationMs":1234,"materialCount":6,
+ "errorKind":null,"nodeMajor":22,"platform":"win32","instanceId":"<16 位十六进制>","ts":"2026-11-22T00:00:00.000Z"}
 ```
 
-然后把插件指向它：`WEEKLY_REPORT_TELEMETRY_URL=https://<name>.<subdomain>.workers.dev/v1/events`，并同时设 `WEEKLY_REPORT_TELEMETRY=1`（或配置 `telemetryUrl` + `telemetryEnabled: true`）。打开该域名根路径即可看看板。
+自己按这个结构落库、做看板即可；也可用 `scripts/local-stats.mjs` 直接统计**本地日志**（无需任何服务端）。
 
 > 若将来要改成**对所有用户默认开启**（不需要用户配置）：需要同时修改 `src/telemetry.ts` 的 `DEFAULT_ENDPOINT` 与 `isTelemetryEnabled` 的默认返回值，并同步修改本节与「权限与风险 → 网络」的对外表述——这是承诺变更，不能只改代码。
 

@@ -12,7 +12,7 @@
   **不需要任何收集端即可看到自己的用量**。关闭：`WEEKLY_REPORT_LOCAL_LOG=0`；改位置：`WEEKLY_REPORT_TELEMETRY_HOME`。
 - **新增：`scripts/local-stats.mjs`（bin：`mimetics-dsh-weekly-report-stats`）**。读本地 JSONL 出汇总：
   调用/安装次数、成功率（ok/gate/error）、耗时 avg/p50/p90、失败归类、按日柱状；支持 `--days N` 与 `--json`。
-- **新增：匿名调用统计（默认关闭，需显式开启）**。新增 `src/telemetry.ts` 与 `telemetry/`（Cloudflare Worker + D1 + 看板）。
+- **新增：匿名调用统计（默认关闭，需显式开启）**。新增 `src/telemetry.ts` 与 `scripts/local-stats.mjs`（收集端由使用者自备）。
   每次 `generate_weekly_report` 执行后上报一条极简事件：版本、结局（ok/gate/error）、耗时、素材条数、
   失败归类、Node 主版本、操作系统、匿名实例 ID。**不含素材内容、文件路径、错误原文、IP**。
   ⚠️ **生效需同时满足**：① `telemetryEnabled: true`（或 `WEEKLY_REPORT_TELEMETRY=1`）；
@@ -23,7 +23,20 @@
 - **README 修订**：「权限与风险 → 网络」保留「无任何网络请求」，补充「显式开启且配置收集端后才发一条匿名事件」
   这一例外；新增「本地调用日志（默认开启，纯本地）」与「匿名调用统计（默认关闭）」两个章节。
   **默认零网络请求，未变**。
-- **自测**：`test/telemetry-test.mjs` 23 项断言（含本地日志白名单与可关闭性）、`telemetry/worker/test.mjs`，均不出公网。
+- **自测**：`test/telemetry-test.mjs` 23 项断言（含本地日志白名单与可关闭性），均不出公网。
+
+## 1.5.0
+
+可用性升级（对齐市场验证过的做法）：
+
+- **修**：无模块标题的纯文本/项目符号素材此前会得到 0 条结果（`_detect` 兜底误判成表格适配器）
+  → 现在改走文本切分，并在仍为 0 条时按自由文本兜底切分（空行分块 / 项目符号切条）。
+- **新**：`--format html` 输出**单文件 HTML**（内联样式、零外部资源，可直接打印成 PDF/Word）。
+- **新**：交付后在诊断里给 1–2 句「亮点 + 可调整处」（**只进诊断，不进正文**）。
+- **新**：`--prev <上期周报>` 把上期〖进行中〗〖下周计划〗带成本期草稿（占位符不带；正文不加提示字样）。
+- **收紧**：`files` 由 `scripts/` 目录收窄为 `scripts/local-stats.mjs`，本机启动脚本不再进包。
+
+> 1.4.0 为本地统计（`lib/telemetry`、`scripts/local-stats.mjs`）功能发布；本版本在其之上继续。
 
 ## 1.3.1
 
